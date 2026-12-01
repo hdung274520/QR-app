@@ -690,14 +690,13 @@ private fun PopupDecodedStep(
 ) {
     val context = LocalContext.current
     val palette = LocalQuickQrPalette.current
-    val installedApps = remember(context, parsed.format) {
-        val apps = InstalledBankApps.getInstalled(context)
-        if (parsed.format == DecodedQrFormat.MOMO_NATIVE) {
-            apps.sortedByDescending { it.packageName == "com.mservice.momotransfer" }
-        } else {
-            apps
-        }
+    val momoInstalled = remember(context) { InstalledBankApps.isMomoInstalled(context) }
+    val otherBankApps = remember(context) {
+        InstalledBankApps.getInstalled(context)
+            .filterNot { it.packageName == InstalledBankApps.MOMO_PACKAGE }
     }
+    val isMomoTarget =
+        parsed.format == DecodedQrFormat.MOMO_NATIVE || parsed.bankBin == BankCatalog.MOMO_BIN
     val accentColor = Color(parsed.provider?.colorHex ?: 0xFF0F766EL)
 
     Column(
@@ -873,10 +872,91 @@ private fun PopupDecodedStep(
                 }
             }
 
-            if (installedApps.isNotEmpty()) {
+            if (momoInstalled) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isMomoTarget) {
+                        Button(
+                            onClick = {
+                                if (parsed.accountNumber.isNotBlank()) {
+                                    copyToClipboard(context, "STK", parsed.accountNumber)
+                                }
+                                InstalledBankApps.launchMomoDirect(context, parsed)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFA50064),
+                                contentColor = Color.White,
+                            ),
+                        ) {
+                            Text("Mở MoMo chuyển ngay (điền sẵn)", fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = {
+                                    if (parsed.accountNumber.isNotBlank()) {
+                                        copyToClipboard(context, "STK", parsed.accountNumber)
+                                    }
+                                    val qrBmp = QrBitmapRenderer.renderQrBitmap(parsed.rawPayload, 720)
+                                    if (qrBmp == null) {
+                                        InstalledBankApps.launchApp(context, InstalledBankApps.MOMO_PACKAGE)
+                                        return@Button
+                                    }
+                                    val sent = InstalledBankApps.sendQrImageToMomo(context, qrBmp)
+                                    if (!sent) {
+                                        Toast.makeText(
+                                            context,
+                                            "Đã chép ${parsed.accountNumber} · Mở MoMo để dán",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1.35f)
+                                    .height(48.dp),
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFA50064),
+                                    contentColor = Color.White,
+                                ),
+                            ) {
+                                Text("Gửi ảnh QR vào MoMo", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (parsed.accountNumber.isNotBlank()) {
+                                        copyToClipboard(context, "STK", parsed.accountNumber)
+                                        Toast.makeText(
+                                            context,
+                                            "Đã chép ${parsed.accountNumber} · Đang mở MoMo",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                    InstalledBankApps.launchApp(context, InstalledBankApps.MOMO_PACKAGE)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp),
+                                shape = CircleShape,
+                            ) {
+                                Text("Mở MoMo", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (otherBankApps.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Chép STK & mở nhanh app chuyển tiền:",
+                        text = "Hoặc chép STK & mở app ngân hàng:",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textSecondary,
@@ -885,10 +965,10 @@ private fun PopupDecodedStep(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        items(installedApps, key = { it.packageName }) { app ->
+                        items(otherBankApps, key = { it.packageName }) { app ->
                             Row(
                                 modifier = Modifier
-                                    .height(42.dp)
+                                    .height(40.dp)
                                     .clip(CircleShape)
                                     .background(Color(app.colorHex))
                                     .clickable {
@@ -907,7 +987,7 @@ private fun PopupDecodedStep(
                             ) {
                                 Text(
                                     text = app.label,
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                 )

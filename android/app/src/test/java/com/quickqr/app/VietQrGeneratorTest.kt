@@ -1,6 +1,7 @@
 package com.quickqr.app
 
 import com.quickqr.app.data.BankCatalog
+import com.quickqr.app.data.InstalledBankApps
 import com.quickqr.app.data.MomoQrMode
 import com.quickqr.app.data.PaymentAccount
 import com.quickqr.app.qr.DecodedQrFormat
@@ -94,6 +95,20 @@ class VietQrGeneratorTest {
         assertEquals(50_000L, parsedMomo.amount)
         assertEquals("Tra sua", parsedMomo.memo)
         assertNull(parsedMomo.crcValid)
+    }
+
+    @Test
+    fun `buildMomoDirectLink builds nhantien momo url for MoMo targets and null for banks`() {
+        val momoParsed = VietQrParser.parse("2|99|0901234567|NGUYEN A||0|0|50000|Tra sua|transfer_myqr")
+        assertEquals(
+            "https://nhantien.momo.vn/0901234567?amount=50000&note=Tra+sua",
+            InstalledBankApps.buildMomoDirectLink(momoParsed),
+        )
+
+        val bankParsed = VietQrParser.parse(
+            VietQrGenerator.buildVietQrPayload("970436", "1012345678", 50_000L, "Test"),
+        )
+        assertNull(InstalledBankApps.buildMomoDirectLink(bankParsed))
     }
 
     @Test
