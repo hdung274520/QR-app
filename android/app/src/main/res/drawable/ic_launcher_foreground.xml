@@ -1,16 +1,77 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- 4 rounded viewfinder corners -->
     <path
+        android:fillColor="#00000000"
+        android:pathData="M27,40 L27,33 Q27,27 33,27 L40,27"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.5" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68,27 L75,27 Q81,27 81,33 L81,40"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.5" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M27,68 L27,75 Q27,81 33,81 L40,81"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.5" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68,81 L75,81 Q81,81 81,75 L81,68"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.5" />
+
+    <!-- Top-left QR anchor block -->
+    <path
+        android:fillAlpha="0.96"
         android:fillColor="#FFFFFF"
-        android:pathData="M26,26h20v20H26V26zM31,31v10h10V31H31zM62,26h20v20H62V26zM67,31v10h10V31H67zM26,62h20v20H26V62zM31,67v10h10V67H31z" />
+        android:pathData="M40,37 L46,37 Q49,37 49,40 L49,46 Q49,49 46,49 L40,49 Q37,49 37,46 L37,40 Q37,37 40,37 Z" />
+
+    <!-- Top-right Mint QR anchor block -->
     <path
         android:fillColor="#5EEAD4"
-        android:pathData="M62,62h9v9h-9zM73,73h9v9h-9z" />
+        android:pathData="M62,37 L68,37 Q71,37 71,40 L71,46 Q71,49 68,49 L62,49 Q59,49 59,46 L59,40 Q59,37 62,37 Z" />
+
+    <!-- Bottom-left Mint QR anchor block -->
+    <path
+        android:fillColor="#5EEAD4"
+        android:pathData="M40,59 L46,59 Q49,59 49,62 L49,68 Q49,71 46,71 L40,71 Q37,71 37,68 L37,62 Q37,59 40,59 Z" />
+
+    <!-- Instant transfer lightning bolt -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M73,62h9v9h-9zM62,73h9v9h-9zM34,34h4v4h-4zM70,34h4v4h-4zM34,70h4v4h-4z" />
+        android:pathData="M63,56 L55,66 L61,66 L58,74 L70,62 L63,62 Z" />
+
+    <!-- Glowing scan beam -->
+    <path android:pathData="M25.5,52.5 L82.5,52.5 Q84,52.5 84,54 Q84,55.5 82.5,55.5 L25.5,55.5 Q24,55.5 24,54 Q24,52.5 25.5,52.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="84"
+                android:endY="54"
+                android:startX="24"
+                android:startY="54"
+                android:type="linear">
+                <item
+                    android:color="#335EEAD4"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF5EEAD4"
+                    android:offset="0.5" />
+                <item
+                    android:color="#335EEAD4"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>
