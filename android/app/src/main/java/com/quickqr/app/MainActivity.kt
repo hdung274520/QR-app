@@ -572,8 +572,8 @@ private fun FloatingQrPopupScreen(
                             copyToClipboard(context, "Nội dung", m)
                             Toast.makeText(context, "Đã chép nội dung", Toast.LENGTH_SHORT).show()
                         },
-                        onShareQrImage = {
-                            shareRawQrBitmap(context, decodedQr!!.rawPayload, decodedQr!!.provider?.code ?: "QR")
+                        onSaveQrImage = {
+                            saveRawQrToGallery(context, decodedQr!!.rawPayload, decodedQr!!.provider?.code ?: "QR")
                         },
                         onScanAgain = { launchCameraScan() },
                         onBack = { step = PopupStep.INPUT },
@@ -685,7 +685,7 @@ private fun PopupDecodedStep(
     parsed: ParsedQrData,
     onCopyAccount: (String) -> Unit,
     onCopyMemo: (String) -> Unit,
-    onShareQrImage: () -> Unit,
+    onSaveQrImage: () -> Unit,
     onScanAgain: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -1031,16 +1031,14 @@ private fun PopupDecodedStep(
                 }
 
                 Button(
-                    onClick = onShareQrImage,
+                    onClick = onSaveQrImage,
                     modifier = Modifier
                         .weight(1.4f)
                         .height(46.dp),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color.White),
                 ) {
-                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.size(5.dp))
-                    Text("Chia sẻ ảnh QR", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Lưu ảnh QR", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1539,13 +1537,17 @@ private fun shareBitmapFile(context: Context, bitmap: Bitmap, fileName: String) 
     }
 }
 
-private fun shareRawQrBitmap(context: Context, rawPayload: String, code: String) {
+private fun saveRawQrToGallery(context: Context, rawPayload: String, code: String) {
     val qrBitmap = QrBitmapRenderer.renderQrBitmap(rawPayload, 720)
     if (qrBitmap == null) {
         Toast.makeText(context, "Không thể tạo ảnh QR", Toast.LENGTH_SHORT).show()
         return
     }
-    shareBitmapFile(context, qrBitmap, "ScannedQR_${code}_${System.currentTimeMillis()}.png")
+    if (QrBitmapRenderer.saveQrToGallery(context, qrBitmap, "QuickQR_$code")) {
+        Toast.makeText(context, "Đã lưu ảnh QR vào Pictures/QuickQR", Toast.LENGTH_SHORT).show()
+    } else {
+        shareBitmapFile(context, qrBitmap, "ScannedQR_${code}_${System.currentTimeMillis()}.png")
+    }
 }
 
 private fun shareQrCard(
