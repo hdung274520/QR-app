@@ -1,5 +1,6 @@
 package com.quickqr.app
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -89,8 +90,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import com.quickqr.app.data.AccountRepository
 import com.quickqr.app.data.BankCatalog
 import com.quickqr.app.data.InstalledBankApps
@@ -255,10 +254,14 @@ private fun FloatingQrPopupScreen(
         }
     }
 
-    val cameraScanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val contents = result.contents
-        if (!contents.isNullOrBlank()) {
-            handleDecodedPayload(contents)
+    val cameraScanLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val contents = result.data?.getStringExtra(QrScannerActivity.EXTRA_QR_CONTENT)
+            if (!contents.isNullOrBlank()) {
+                handleDecodedPayload(contents)
+            }
         }
     }
 
@@ -342,14 +345,7 @@ private fun FloatingQrPopupScreen(
     }
 
     fun launchCameraScan() {
-        cameraScanLauncher.launch(
-            ScanOptions().apply {
-                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                setPrompt("Đưa mã VietQR hoặc MoMo vào khung")
-                setBeepEnabled(false)
-                setOrientationLocked(false)
-            },
-        )
+        cameraScanLauncher.launch(Intent(context, QrScannerActivity::class.java))
     }
 
     fun launchGalleryPick() {

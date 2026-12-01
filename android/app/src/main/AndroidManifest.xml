@@ -58,6 +58,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Dedicated full-screen portrait QR Scanner Activity -->
+        <activity
+            android:name=".QrScannerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.QuickQR.Solid" />
+
         <!-- Dedicated full-screen account & MoMo management Activity -->
         <activity
             android:name=".ManageAccountsActivity"
