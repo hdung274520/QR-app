@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.QuickQR.Solid">
+
+        <!-- Floating centered popup Activity (default launcher & Samsung Routine target) -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.QuickQR.Popup"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="pay"
+                    android:scheme="quickqr" />
+            </intent-filter>
+        </activity>
+
+        <!-- Dedicated full-screen account & MoMo management Activity -->
+        <activity
+            android:name=".ManageAccountsActivity"
+            android:exported="false"
+            android:label="@string/manage_accounts_title"
+            android:theme="@style/Theme.QuickQR.Solid"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Quick Settings Tile so user can open the floating popup from Samsung Quick Panel -->
+        <service
+            android:name=".QuickQrTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qr_tile"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+
+</manifest>

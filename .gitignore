@@ -1,0 +1,9 @@
+.DS_Store
+*.log
+server.erc
+vcb-quickqr.zip
+android/.gradle/
+android/.idea/
+android/local.properties
+android/build/
+android/app/build/
