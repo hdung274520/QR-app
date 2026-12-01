@@ -3,8 +3,11 @@ package com.quickqr.app
 import com.quickqr.app.data.BankCatalog
 import com.quickqr.app.data.MomoQrMode
 import com.quickqr.app.data.PaymentAccount
+import com.quickqr.app.qr.DecodedQrFormat
 import com.quickqr.app.qr.VietQrGenerator
+import com.quickqr.app.qr.VietQrParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,8 +68,37 @@ class VietQrGeneratorTest {
     }
 
     @Test
+    fun `VietQrParser decodes VietQR and MoMo native QR accurately`() {
+        val vietQr = VietQrGenerator.buildVietQrPayload(
+            bankBin = "970422",
+            accountNumber = "0987654321",
+            amount = 125_000L,
+            memo = "Tra tien com",
+        )
+        val parsedBank = VietQrParser.parse(vietQr)
+        assertEquals(DecodedQrFormat.VIETQR, parsedBank.format)
+        assertEquals("970422", parsedBank.bankBin)
+        assertEquals("MBBank", parsedBank.provider?.shortName)
+        assertEquals("0987654321", parsedBank.accountNumber)
+        assertEquals(125_000L, parsedBank.amount)
+        assertEquals("Tra tien com", parsedBank.memo)
+        assertEquals(true, parsedBank.crcValid)
+
+        val momoQr = "2|99|0901234567|NGUYEN VAN A||0|0|50000|Tra sua|transfer_myqr"
+        val parsedMomo = VietQrParser.parse(momoQr)
+        assertEquals(DecodedQrFormat.MOMO_NATIVE, parsedMomo.format)
+        assertEquals(BankCatalog.MOMO_BIN, parsedMomo.bankBin)
+        assertEquals("MoMo", parsedMomo.provider?.shortName)
+        assertEquals("0901234567", parsedMomo.accountNumber)
+        assertEquals("NGUYEN VAN A", parsedMomo.recipientName)
+        assertEquals(50_000L, parsedMomo.amount)
+        assertEquals("Tra sua", parsedMomo.memo)
+        assertNull(parsedMomo.crcValid)
+    }
+
+    @Test
     fun `readVndInVietnamese formats amounts naturally`() {
         assertEquals("Năm mươi nghìn đồng", VietQrGenerator.readVndInVietnamese(50_000L))
-        assertEquals("Một triệu không trăm linh năm nghìn đồng".replace("linh", "lẻ"), VietQrGenerator.readVndInVietnamese(1_005_000L))
+        assertEquals("Một triệu không trăm lẻ năm nghìn đồng", VietQrGenerator.readVndInVietnamese(1_005_000L))
     }
 }

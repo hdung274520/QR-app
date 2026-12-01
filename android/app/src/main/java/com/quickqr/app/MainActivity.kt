@@ -5,12 +5,16 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -49,6 +53,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -84,14 +89,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import com.quickqr.app.data.AccountRepository
 import com.quickqr.app.data.BankCatalog
+import com.quickqr.app.data.InstalledBankApps
 import com.quickqr.app.data.MomoQrMode
 import com.quickqr.app.data.PaymentAccount
 import com.quickqr.app.data.PaymentProvider
 import com.quickqr.app.data.ProviderKind
+import com.quickqr.app.qr.DecodedQrFormat
+import com.quickqr.app.qr.ParsedQrData
 import com.quickqr.app.qr.QrBitmapRenderer
 import com.quickqr.app.qr.VietQrGenerator
+import com.quickqr.app.qr.VietQrParser
 import com.quickqr.app.ui.LocalQuickQrPalette
 import com.quickqr.app.ui.QuickQrTheme
 import java.io.File
@@ -100,6 +111,7 @@ import java.io.FileOutputStream
 private enum class PopupStep {
     INPUT,
     QR,
+    DECODED,
 }
 
 private data class LaunchArgs(
@@ -110,6 +122,7 @@ private data class LaunchArgs(
     val accountName: String? = null,
     val momoMode: MomoQrMode? = null,
     val autoScan: Boolean = false,
+    val sharedImageUri: Uri? = null,
 )
 
 private val Md3EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -170,6 +183,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun parseIntentArgs(intent: Intent?): LaunchArgs {
+        if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
+            val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (uri != null) {
+                return LaunchArgs(sharedImageUri = uri)
+            }
+        }
+
         val data = intent?.data ?: return LaunchArgs()
         val rawAmount = data.getQueryParameter("amount") ?: data.getQueryParameter("a") ?: ""
         val digits = rawAmount.replace(Regex("[^\\d]"), "").take(11)
@@ -214,6 +239,41 @@ private fun FloatingQrPopupScreen(
     var amountDigits by remember { mutableStateOf(launchArgs.amountDigits) }
     var memo by remember { mutableStateOf(launchArgs.memo ?: "") }
     var maxBright by remember { mutableStateOf(false) }
+    var decodedQr by remember { mutableStateOf<ParsedQrData?>(null) }
+
+    fun handleDecodedPayload(raw: String) {
+        val parsed = VietQrParser.parse(raw)
+        decodedQr = parsed
+        step = PopupStep.DECODED
+        if (parsed.accountNumber.isNotBlank()) {
+            copyToClipboard(context, "STK", parsed.accountNumber)
+            Toast.makeText(
+                context,
+                "Đã chép ${parsed.accountNumber}",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    val cameraScanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents
+        if (!contents.isNullOrBlank()) {
+            handleDecodedPayload(contents)
+        }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            val decoded = QrBitmapRenderer.decodeQrFromUri(context, uri)
+            if (!decoded.isNullOrBlank()) {
+                handleDecodedPayload(decoded)
+            } else {
+                Toast.makeText(context, "Không tìm thấy mã QR trong ảnh", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     LaunchedEffect(reloadTick) {
         accounts = repo.loadAccounts()
@@ -231,6 +291,15 @@ private fun FloatingQrPopupScreen(
     }
 
     LaunchedEffect(launchArgs) {
+        if (launchArgs.sharedImageUri != null) {
+            val decoded = QrBitmapRenderer.decodeQrFromUri(context, launchArgs.sharedImageUri)
+            if (!decoded.isNullOrBlank()) {
+                handleDecodedPayload(decoded)
+            } else {
+                Toast.makeText(context, "Không đọc được mã QR từ ảnh chia sẻ", Toast.LENGTH_SHORT).show()
+            }
+            return@LaunchedEffect
+        }
         if (launchArgs.amountDigits.isNotEmpty()) amountDigits = launchArgs.amountDigits
         if (launchArgs.memo != null) memo = launchArgs.memo
         if (launchArgs.autoScan) step = PopupStep.QR
@@ -270,6 +339,23 @@ private fun FloatingQrPopupScreen(
         onDispose {
             onKeepScreenAwake(false, false)
         }
+    }
+
+    fun launchCameraScan() {
+        cameraScanLauncher.launch(
+            ScanOptions().apply {
+                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                setPrompt("Đưa mã VietQR hoặc MoMo vào khung")
+                setBeepEnabled(false)
+                setOrientationLocked(false)
+            },
+        )
+    }
+
+    fun launchGalleryPick() {
+        galleryLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        )
     }
 
     // Translucent centered backdrop: tapping outside dismisses popup back to underlying app
@@ -315,7 +401,7 @@ private fun FloatingQrPopupScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (step == PopupStep.QR) {
+                        if (step != PopupStep.INPUT) {
                             IconButton(
                                 onClick = { step = PopupStep.INPUT },
                                 modifier = Modifier
@@ -342,12 +428,35 @@ private fun FloatingQrPopupScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             val isMomoNative =
                                 provider.supportsNativeMomo && activeAccount?.momoMode == MomoQrMode.NATIVE
+                            val headerTitle = when (step) {
+                                PopupStep.INPUT -> "QuickQR"
+                                PopupStep.QR -> "${provider.shortName} · ${if (isMomoNative) "MoMo QR" else "VietQR"}"
+                                PopupStep.DECODED -> {
+                                    val p = decodedQr?.provider
+                                    if (p != null) "Giải mã · ${p.shortName}" else "Kết quả giải mã QR"
+                                }
+                            }
+                            val headerSubtitle = when (step) {
+                                PopupStep.INPUT -> {
+                                    if (activeAccount != null) {
+                                        "${provider.shortName} · ${VietQrGenerator.formatAccountDisplay(activeAccount.accountNumber, provider.kind)}"
+                                    } else {
+                                        "Nhận tiền hoặc quét QR chuyển khoản"
+                                    }
+                                }
+                                PopupStep.QR -> {
+                                    if (isMomoNative) "Quét bằng app MoMo · Nội bộ" else "NAPAS 247 · BIN ${provider.bin}"
+                                }
+                                PopupStep.DECODED -> {
+                                    when (decodedQr?.format) {
+                                        DecodedQrFormat.MOMO_NATIVE -> "Mã MoMo nội bộ (2|99|)"
+                                        DecodedQrFormat.VIETQR -> "VietQR · BIN ${decodedQr?.bankBin.orEmpty()}"
+                                        else -> "Văn bản / Liên kết QR"
+                                    }
+                                }
+                            }
                             Text(
-                                text = if (step == PopupStep.INPUT) {
-                                    "Nhận tiền nhanh"
-                                } else {
-                                    "${provider.shortName} · ${if (isMomoNative) "MoMo QR" else "VietQR"}"
-                                },
+                                text = headerTitle,
                                 color = palette.textPrimary,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 17.sp,
@@ -355,17 +464,7 @@ private fun FloatingQrPopupScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (step == PopupStep.INPUT) {
-                                    if (activeAccount != null) {
-                                        "${provider.shortName} · ${VietQrGenerator.formatAccountDisplay(activeAccount.accountNumber, provider.kind)}"
-                                    } else {
-                                        "Chưa lưu tài khoản"
-                                    }
-                                } else if (isMomoNative) {
-                                    "Quét bằng app MoMo · Nội bộ"
-                                } else {
-                                    "NAPAS 247 · BIN ${provider.bin}"
-                                },
+                                text = headerSubtitle,
                                 color = palette.textSecondary,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -409,16 +508,88 @@ private fun FloatingQrPopupScreen(
                     }
                 }
 
+                // Scan & Decode quick bar (always accessible from Input step even before saving an account)
+                if (step == PopupStep.INPUT) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .background(palette.container)
+                                .clickable { launchCameraScan() }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = palette.primaryTeal,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text(
+                                text = "Quét QR chuyển",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .background(palette.container)
+                                .clickable { launchGalleryPick() }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = "Chọn ảnh QR",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary,
+                            )
+                        }
+                    }
+                }
+
                 // Body
-                if (activeAccount == null) {
+                if (step == PopupStep.DECODED && decodedQr != null) {
+                    PopupDecodedStep(
+                        parsed = decodedQr!!,
+                        onCopyAccount = { stk ->
+                            copyToClipboard(context, "STK", stk)
+                            Toast.makeText(context, "Đã chép $stk", Toast.LENGTH_SHORT).show()
+                        },
+                        onCopyMemo = { m ->
+                            copyToClipboard(context, "Nội dung", m)
+                            Toast.makeText(context, "Đã chép nội dung", Toast.LENGTH_SHORT).show()
+                        },
+                        onShareQrImage = {
+                            shareRawQrBitmap(context, decodedQr!!.rawPayload, decodedQr!!.provider?.code ?: "QR")
+                        },
+                        onScanAgain = { launchCameraScan() },
+                        onBack = { step = PopupStep.INPUT },
+                    )
+                } else if (activeAccount == null) {
                     Column(
                         modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         Text(
-                            text = "Thêm tài khoản ngân hàng hoặc ví MoMo để tạo QR ngay từ cửa sổ nổi.",
-                            fontSize = 14.sp,
+                            text = "Thêm tài khoản ngân hàng hoặc ví MoMo để tạo QR nhận tiền, hoặc bấm Quét QR phía trên để giải mã mã chuyển khoản.",
+                            fontSize = 13.5.sp,
                             color = palette.textSecondary,
                             textAlign = TextAlign.Center,
                         )
@@ -496,8 +667,7 @@ private fun FloatingQrPopupScreen(
                                     accounts = repo.upsertAccount(updated)
                                 },
                                 onCopyAccount = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("STK", activeAccount.accountNumber))
+                                    copyToClipboard(context, "STK", activeAccount.accountNumber)
                                     Toast.makeText(context, "Đã chép ${activeAccount.accountNumber}", Toast.LENGTH_SHORT).show()
                                 },
                                 onShareCard = {
@@ -509,6 +679,284 @@ private fun FloatingQrPopupScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PopupDecodedStep(
+    parsed: ParsedQrData,
+    onCopyAccount: (String) -> Unit,
+    onCopyMemo: (String) -> Unit,
+    onShareQrImage: () -> Unit,
+    onScanAgain: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val palette = LocalQuickQrPalette.current
+    val installedApps = remember(context, parsed.format) {
+        val apps = InstalledBankApps.getInstalled(context)
+        if (parsed.format == DecodedQrFormat.MOMO_NATIVE) {
+            apps.sortedByDescending { it.packageName == "com.mservice.momotransfer" }
+        } else {
+            apps
+        }
+    }
+    val accentColor = Color(parsed.provider?.colorHex ?: 0xFF0F766EL)
+
+    Column(
+        modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (parsed.format == DecodedQrFormat.TEXT_FALLBACK) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.container)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Không phải mã VietQR / MoMo chuẩn",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                )
+                Text(
+                    text = parsed.rawPayload,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = palette.textSecondary,
+                )
+            }
+            Button(
+                onClick = { onCopyAccount(parsed.rawPayload) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.primaryTeal),
+            ) {
+                Text("Chép nội dung QR", fontWeight = FontWeight.Bold)
+            }
+        } else {
+            // Decoded payment details card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(palette.container)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(11.dp)
+                                .clip(CircleShape)
+                                .background(accentColor),
+                        )
+                        Text(
+                            text = parsed.provider?.shortName ?: "BIN ${parsed.bankBin}",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.textPrimary,
+                        )
+                    }
+                    if (parsed.crcValid == false) {
+                        Text(
+                            text = "CRC không khớp",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.destructive,
+                        )
+                    }
+                }
+
+                if (parsed.amount > 0L) {
+                    Column {
+                        Text(
+                            text = "${VietQrGenerator.formatVnd(parsed.amount)} ₫",
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (palette.isDark) palette.textPrimary else accentColor,
+                        )
+                        Text(
+                            text = VietQrGenerator.readVndInVietnamese(parsed.amount),
+                            fontSize = 11.5.sp,
+                            color = palette.accentHint,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Số tiền: Chưa cố định (tự nhập khi chuyển)",
+                        fontSize = 12.5.sp,
+                        color = palette.textSecondary,
+                    )
+                }
+
+                HorizontalDivider(color = palette.borderSubtle)
+
+                if (parsed.recipientName.isNotBlank()) {
+                    Text(
+                        text = "Người nhận: ${parsed.recipientName}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                    )
+                }
+
+                val kind = parsed.provider?.kind ?: ProviderKind.BANK
+                val accLabel = if (kind == ProviderKind.EWALLET) "SĐT" else "STK"
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.cardSurface)
+                        .clickable { onCopyAccount(parsed.accountNumber) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = accLabel, fontSize = 11.sp, color = palette.textSecondary)
+                        Text(
+                            text = VietQrGenerator.formatAccountDisplay(parsed.accountNumber, kind),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            color = palette.textPrimary,
+                        )
+                    }
+                    Text(
+                        text = "Chép",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.primaryTeal,
+                    )
+                }
+
+                if (parsed.memo.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.cardSurface)
+                            .clickable { onCopyMemo(parsed.memo) }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = "Nội dung CK", fontSize = 11.sp, color = palette.textSecondary)
+                            Text(
+                                text = parsed.memo,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary,
+                            )
+                        }
+                        Text(
+                            text = "Chép",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.primaryTeal,
+                        )
+                    }
+                }
+            }
+
+            if (installedApps.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Chép STK & mở nhanh app chuyển tiền:",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textSecondary,
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        items(installedApps, key = { it.packageName }) { app ->
+                            Row(
+                                modifier = Modifier
+                                    .height(42.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(app.colorHex))
+                                    .clickable {
+                                        if (parsed.accountNumber.isNotBlank()) {
+                                            copyToClipboard(context, "STK", parsed.accountNumber)
+                                            Toast.makeText(
+                                                context,
+                                                "Đã chép ${parsed.accountNumber} · Đang mở ${app.label}",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                        InstalledBankApps.launchApp(context, app.packageName)
+                                    }
+                                    .padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = app.label,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onScanAgain,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
+                    shape = CircleShape,
+                ) {
+                    Text("Quét tiếp", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = onShareQrImage,
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(46.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color.White),
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.size(5.dp))
+                    Text("Chia sẻ ảnh QR", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        TextButton(
+            onClick = onBack,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .height(34.dp),
+        ) {
+            Text("Quay lại tạo QR", fontSize = 12.sp, color = palette.textSecondary)
         }
     }
 }
@@ -944,6 +1392,39 @@ private fun PopupQrStep(
     }
 }
 
+private fun copyToClipboard(context: Context, label: String, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+private fun shareBitmapFile(context: Context, bitmap: Bitmap, fileName: String) {
+    runCatching {
+        val dir = File(context.cacheDir, "qr_cards").apply { mkdirs() }
+        val file = File(dir, fileName)
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ mã QR"))
+    }.onFailure {
+        Toast.makeText(context, "Không thể chia sẻ ảnh QR", Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun shareRawQrBitmap(context: Context, rawPayload: String, code: String) {
+    val qrBitmap = QrBitmapRenderer.renderQrBitmap(rawPayload, 720)
+    if (qrBitmap == null) {
+        Toast.makeText(context, "Không thể tạo ảnh QR", Toast.LENGTH_SHORT).show()
+        return
+    }
+    shareBitmapFile(context, qrBitmap, "ScannedQR_${code}_${System.currentTimeMillis()}.png")
+}
+
 private fun shareQrCard(
     context: Context,
     payload: String,
@@ -957,20 +1438,5 @@ private fun shareQrCard(
         Toast.makeText(context, "Không thể tạo ảnh QR", Toast.LENGTH_SHORT).show()
         return
     }
-    runCatching {
-        val dir = File(context.cacheDir, "qr_cards").apply { mkdirs() }
-        val file = File(dir, "QuickQR_${provider.code}_${System.currentTimeMillis()}.png")
-        FileOutputStream(file).use { out ->
-            cardBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ mã QR"))
-    }.onFailure {
-        Toast.makeText(context, "Không thể chia sẻ ảnh QR", Toast.LENGTH_SHORT).show()
-    }
+    shareBitmapFile(context, cardBitmap, "QuickQR_${provider.code}_${System.currentTimeMillis()}.png")
 }

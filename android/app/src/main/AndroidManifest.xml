@@ -1,6 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
+    <!-- Allow detecting & opening installed Vietnamese banking apps and MoMo -->
+    <queries>
+        <package android:name="com.mservice.momotransfer" />
+        <package android:name="com.VCB" />
+        <package android:name="com.mbmobile" />
+        <package android:name="vn.com.techcombank.bb.app" />
+        <package android:name="com.vnpay.bidv" />
+        <package android:name="com.vietinbank.ipay" />
+        <package android:name="com.vnpay.Agribank365" />
+        <package android:name="mobile.acb.com.vn" />
+        <package android:name="com.vnpay.vpbankonline" />
+        <package android:name="com.tpb.mb.gprsandroid" />
+        <package android:name="com.sacombank.ewallet" />
+        <package android:name="com.vib.myvib2" />
+        <package android:name="vn.com.vng.zalopay" />
+        <package android:name="com.bplus.vtpay" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
@@ -27,6 +50,11 @@
                 <data
                     android:host="pay"
                     android:scheme="quickqr" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
 
