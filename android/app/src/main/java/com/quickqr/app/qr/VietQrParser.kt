@@ -3,10 +3,13 @@ package com.quickqr.app.qr
 import com.quickqr.app.data.BankCatalog
 import com.quickqr.app.data.MomoQrMode
 import com.quickqr.app.data.PaymentProvider
+import java.net.URI
+import java.net.URLDecoder
 
 enum class DecodedQrFormat {
     VIETQR,
     MOMO_NATIVE,
+    MOMO_LINK,
     TEXT_FALLBACK,
 }
 
@@ -29,6 +32,11 @@ object VietQrParser {
         if (raw.startsWith("2|99|")) {
             return parseMomoNative(raw)
         }
+        if (raw.startsWith("https://nhantien.momo.vn/", ignoreCase = true) ||
+            raw.startsWith("http://nhantien.momo.vn/", ignoreCase = true)
+        ) {
+            parseMomoLink(raw)?.let { return it }
+        }
         if (raw.startsWith("000201")) {
             parseEmvVietQr(raw)?.let { return it }
         }
@@ -44,6 +52,37 @@ object VietQrParser {
             crcValid = null,
         )
     }
+
+    private fun parseMomoLink(raw: String): ParsedQrData? = runCatching {
+        val uri = URI(raw)
+        val slug = uri.path?.trim('/')?.substringBefore('/')?.trim().orEmpty()
+        if (slug.isEmpty()) return@runCatching null
+
+        var amount = 0L
+        var memo = ""
+        uri.rawQuery?.split("&")?.forEach { pair ->
+            val key = pair.substringBefore("=")
+            val value = pair.substringAfter("=", "")
+            val decoded = URLDecoder.decode(value, "UTF-8")
+            when (key.lowercase()) {
+                "amount", "a" -> amount = decoded.replace(Regex("[^\\d]"), "").toLongOrNull() ?: 0L
+                "note", "memo", "n" -> memo = decoded.trim()
+            }
+        }
+
+        ParsedQrData(
+            rawPayload = raw,
+            format = DecodedQrFormat.MOMO_LINK,
+            provider = BankCatalog.getProviderOrDefault(BankCatalog.MOMO_BIN),
+            bankBin = BankCatalog.MOMO_BIN,
+            accountNumber = slug,
+            recipientName = "",
+            amount = amount,
+            memo = memo,
+            crcValid = null,
+            momoMode = MomoQrMode.VIETQR,
+        )
+    }.getOrNull()
 
     private fun parseMomoNative(raw: String): ParsedQrData {
         val parts = raw.split("|")
@@ -81,7 +120,6 @@ object VietQrParser {
             }
         }
 
-        // NAPAS VietQR normally lives in tag 38 (fallback 39 if any acquirer uses 39)
         val merchantBytes = (topTags["38"] ?: topTags["39"])?.toByteArray(Charsets.UTF_8)
         val merchantTags = merchantBytes?.let { parseTlvBytes(it) } ?: emptyMap()
         val beneficiaryBytes = merchantTags["01"]?.toByteArray(Charsets.UTF_8)

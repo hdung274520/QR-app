@@ -56,9 +56,13 @@ object InstalledBankApps {
     }
 
     fun buildMomoDirectLink(parsed: ParsedQrData): String? {
+        if (parsed.format == DecodedQrFormat.MOMO_LINK) {
+            return parsed.rawPayload
+        }
         val isMomoTarget =
             parsed.format == DecodedQrFormat.MOMO_NATIVE || parsed.bankBin == BankCatalog.MOMO_BIN
         if (!isMomoTarget) return null
+        if (!VietQrGenerator.isValidVnPhoneNumber(parsed.accountNumber)) return null
 
         val phone = VietQrGenerator.sanitizePhoneNumber(parsed.accountNumber)
         if (phone.isEmpty()) return null

@@ -139,9 +139,15 @@ object VietQrGenerator {
         return DecimalFormat("#,###", symbols).format(amount)
     }
 
+    fun isValidVnPhoneNumber(input: String): Boolean {
+        if (input.any { it.isLetter() }) return false
+        val digits = sanitizePhoneNumber(input)
+        return Regex("^0\\d{9,10}$").matches(digits)
+    }
+
     fun formatAccountDisplay(accountNumber: String, kind: ProviderKind): String {
-        val clean = if (kind == ProviderKind.EWALLET) {
-            sanitizePhoneNumber(accountNumber).ifEmpty { sanitizeAccountNumber(accountNumber) }
+        val clean = if (kind == ProviderKind.EWALLET && isValidVnPhoneNumber(accountNumber)) {
+            sanitizePhoneNumber(accountNumber)
         } else {
             sanitizeAccountNumber(accountNumber)
         }

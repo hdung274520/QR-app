@@ -446,6 +446,7 @@ private fun FloatingQrPopupScreen(
                                 PopupStep.DECODED -> {
                                     when (decodedQr?.format) {
                                         DecodedQrFormat.MOMO_NATIVE -> "Mã MoMo nội bộ (2|99|)"
+                                        DecodedQrFormat.MOMO_LINK -> "Link nhận tiền MoMo"
                                         DecodedQrFormat.VIETQR -> "VietQR · BIN ${decodedQr?.bankBin.orEmpty()}"
                                         else -> "Văn bản / Liên kết QR"
                                     }
@@ -695,8 +696,8 @@ private fun PopupDecodedStep(
         InstalledBankApps.getInstalled(context)
             .filterNot { it.packageName == InstalledBankApps.MOMO_PACKAGE }
     }
-    val isMomoTarget =
-        parsed.format == DecodedQrFormat.MOMO_NATIVE || parsed.bankBin == BankCatalog.MOMO_BIN
+    val momoDirectUrl = remember(parsed) { InstalledBankApps.buildMomoDirectLink(parsed) }
+    var showRawPayload by remember(parsed) { mutableStateOf(false) }
     val accentColor = Color(parsed.provider?.colorHex ?: 0xFF0F766EL)
 
     Column(
@@ -813,7 +814,17 @@ private fun PopupDecodedStep(
                 }
 
                 val kind = parsed.provider?.kind ?: ProviderKind.BANK
-                val accLabel = if (kind == ProviderKind.EWALLET) "SĐT" else "STK"
+                val isPhone = VietQrGenerator.isValidVnPhoneNumber(parsed.accountNumber)
+                val isMomoAlias = !isPhone && (
+                    parsed.bankBin == BankCatalog.MOMO_BIN ||
+                        parsed.accountNumber.startsWith("99MM", ignoreCase = true) ||
+                        parsed.accountNumber.startsWith("MOMOW2W", ignoreCase = true)
+                    )
+                val accLabel = when {
+                    isMomoAlias -> "Mã định danh MoMo (QR Đa năng)"
+                    kind == ProviderKind.EWALLET && isPhone -> "SĐT"
+                    else -> "STK"
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -839,6 +850,14 @@ private fun PopupDecodedStep(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.primaryTeal,
+                    )
+                }
+
+                if (isMomoAlias) {
+                    Text(
+                        text = "MoMo dùng mã định danh ảo này thay cho SĐT thật để bảo mật. Dùng nút Gửi ảnh QR vào MoMo hoặc chuyển khoản NAPAS tới mã trên.",
+                        fontSize = 11.sp,
+                        color = palette.textSecondary,
                     )
                 }
 
@@ -874,7 +893,7 @@ private fun PopupDecodedStep(
 
             if (momoInstalled) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isMomoTarget) {
+                    if (momoDirectUrl != null) {
                         Button(
                             onClick = {
                                 if (parsed.accountNumber.isNotBlank()) {
@@ -1026,14 +1045,42 @@ private fun PopupDecodedStep(
             }
         }
 
-        TextButton(
-            onClick = onBack,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .height(34.dp),
-        ) {
-            Text("Quay lại tạo QR", fontSize = 12.sp, color = palette.textSecondary)
-        }
+            Row(
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    onClick = { showRawPayload = !showRawPayload },
+                    modifier = Modifier.height(34.dp),
+                ) {
+                    Text(
+                        text = if (showRawPayload) "Ẩn mã gốc" else "Xem mã gốc QR",
+                        fontSize = 12.sp,
+                        color = palette.textSecondary,
+                    )
+                }
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier.height(34.dp),
+                ) {
+                    Text("Quay lại tạo QR", fontSize = 12.sp, color = palette.textSecondary)
+                }
+            }
+
+            if (showRawPayload) {
+                Text(
+                    text = parsed.rawPayload,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = palette.textSecondary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.container)
+                        .clickable { onCopyMemo(parsed.rawPayload) }
+                        .padding(10.dp),
+                )
+            }
     }
 }
 
