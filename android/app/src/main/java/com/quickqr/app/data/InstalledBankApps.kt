@@ -3,14 +3,9 @@ package com.quickqr.app.data
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.core.content.FileProvider
-import com.quickqr.app.qr.DecodedQrFormat
-import com.quickqr.app.qr.ParsedQrData
-import com.quickqr.app.qr.VietQrGenerator
 import java.io.File
 import java.io.FileOutputStream
-import java.net.URLEncoder
 
 data class InstalledBankApp(
     val packageName: String,
@@ -57,45 +52,6 @@ object InstalledBankApps {
         )
         context.startActivity(launchIntent)
         return true
-    }
-
-    fun buildMomoDirectLink(parsed: ParsedQrData): String? {
-        if (parsed.format == DecodedQrFormat.MOMO_LINK) {
-            return parsed.rawPayload
-        }
-        val isMomoTarget =
-            parsed.format == DecodedQrFormat.MOMO_NATIVE || parsed.bankBin == BankCatalog.MOMO_BIN
-        if (!isMomoTarget) return null
-        if (!VietQrGenerator.isValidVnPhoneNumber(parsed.accountNumber)) return null
-
-        val phone = VietQrGenerator.sanitizePhoneNumber(parsed.accountNumber)
-        if (phone.isEmpty()) return null
-
-        val params = mutableListOf<String>()
-        if (parsed.amount > 0L) {
-            params.add("amount=${parsed.amount}")
-        }
-        val cleanMemo = VietQrGenerator.normalizeAscii(parsed.memo).take(50)
-        if (cleanMemo.isNotEmpty()) {
-            params.add("note=${URLEncoder.encode(cleanMemo, "UTF-8")}")
-        }
-        val query = if (params.isNotEmpty()) "?${params.joinToString("&")}" else ""
-        return "https://nhantien.momo.vn/$phone$query"
-    }
-
-    fun launchMomoDirect(context: Context, parsed: ParsedQrData): Boolean {
-        val url = buildMomoDirectLink(parsed) ?: return launchApp(context, MOMO_PACKAGE)
-        val targeted = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            setPackage(MOMO_PACKAGE)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (targeted.resolveActivity(context.packageManager) != null) {
-            runCatching {
-                context.startActivity(targeted)
-                return true
-            }
-        }
-        return launchApp(context, MOMO_PACKAGE)
     }
 
     /**

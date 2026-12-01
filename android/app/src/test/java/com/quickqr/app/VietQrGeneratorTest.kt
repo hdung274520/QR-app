@@ -1,7 +1,6 @@
 package com.quickqr.app
 
 import com.quickqr.app.data.BankCatalog
-import com.quickqr.app.data.InstalledBankApps
 import com.quickqr.app.data.MomoQrMode
 import com.quickqr.app.data.PaymentAccount
 import com.quickqr.app.data.ProviderKind
@@ -99,31 +98,19 @@ class VietQrGeneratorTest {
     }
 
     @Test
-    fun `buildMomoDirectLink builds nhantien momo url only for real phone or momo link`() {
-        val momoParsed = VietQrParser.parse("2|99|0901234567|NGUYEN A||0|0|50000|Tra sua|transfer_myqr")
-        assertEquals(
-            "https://nhantien.momo.vn/0901234567?amount=50000&note=Tra+sua",
-            InstalledBankApps.buildMomoDirectLink(momoParsed),
-        )
-
+    fun `parses nhantien momo link and preserves alias ids`() {
         val momoLinkParsed = VietQrParser.parse("https://nhantien.momo.vn/0901234567?amount=25000&note=Cafe")
         assertEquals(DecodedQrFormat.MOMO_LINK, momoLinkParsed.format)
         assertEquals("0901234567", momoLinkParsed.accountNumber)
         assertEquals(25_000L, momoLinkParsed.amount)
         assertEquals("Cafe", momoLinkParsed.memo)
 
-        // MoMo multi-purpose VietQR virtual alias ID must NOT be mangled into a phone URL
+        // MoMo multi-purpose VietQR virtual alias ID keeps exact identifier without truncating
         val momoAliasQr = VietQrGenerator.buildVietQrPayload(BankCatalog.MOMO_BIN, "99MM24071012345", 50_000L, "")
         val aliasParsed = VietQrParser.parse(momoAliasQr)
         assertEquals("99MM24071012345", aliasParsed.accountNumber)
         assertEquals("99MM 2407 1012 345", VietQrGenerator.formatAccountDisplay(aliasParsed.accountNumber, ProviderKind.EWALLET))
         assertEquals("0901 234 567", VietQrGenerator.formatAccountDisplay("0901234567", ProviderKind.EWALLET))
-        assertNull(InstalledBankApps.buildMomoDirectLink(aliasParsed))
-
-        val bankParsed = VietQrParser.parse(
-            VietQrGenerator.buildVietQrPayload("970436", "1012345678", 50_000L, "Test"),
-        )
-        assertNull(InstalledBankApps.buildMomoDirectLink(bankParsed))
     }
 
     @Test

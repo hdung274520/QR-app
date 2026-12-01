@@ -696,7 +696,6 @@ private fun PopupDecodedStep(
         InstalledBankApps.getInstalled(context)
             .filterNot { it.packageName == InstalledBankApps.MOMO_PACKAGE }
     }
-    val momoDirectUrl = remember(parsed) { InstalledBankApps.buildMomoDirectLink(parsed) }
     var showRawPayload by remember(parsed) { mutableStateOf(false) }
     val accentColor = Color(parsed.provider?.colorHex ?: 0xFF0F766EL)
 
@@ -892,56 +891,35 @@ private fun PopupDecodedStep(
             }
 
             if (momoInstalled) {
-                if (momoDirectUrl != null) {
-                    Button(
-                        onClick = {
-                            if (parsed.accountNumber.isNotBlank()) {
-                                copyToClipboard(context, "STK", parsed.accountNumber)
-                            }
-                            InstalledBankApps.launchMomoDirect(context, parsed)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFA50064),
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Text("Mở MoMo chuyển ngay (điền sẵn)", fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    Button(
-                        onClick = {
-                            if (parsed.accountNumber.isNotBlank()) {
-                                copyToClipboard(context, "STK", parsed.accountNumber)
-                            }
-                            val qrBmp = QrBitmapRenderer.renderQrBitmap(parsed.rawPayload, 720)
-                            if (qrBmp == null) {
-                                InstalledBankApps.launchApp(context, InstalledBankApps.MOMO_PACKAGE)
-                                return@Button
-                            }
-                            val sent = InstalledBankApps.sendQrImageToMomo(context, qrBmp)
-                            if (!sent) {
-                                Toast.makeText(
-                                    context,
-                                    "Đã chép ${parsed.accountNumber} · Mở MoMo để dán",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFA50064),
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Text("Gửi ảnh QR vào MoMo", fontWeight = FontWeight.Bold)
-                    }
+                Button(
+                    onClick = {
+                        if (parsed.accountNumber.isNotBlank()) {
+                            copyToClipboard(context, "STK", parsed.accountNumber)
+                        }
+                        val qrBmp = QrBitmapRenderer.renderQrBitmap(parsed.rawPayload, 720)
+                        if (qrBmp == null) {
+                            InstalledBankApps.launchApp(context, InstalledBankApps.MOMO_PACKAGE)
+                            return@Button
+                        }
+                        val sent = InstalledBankApps.sendQrImageToMomo(context, qrBmp)
+                        if (!sent) {
+                            Toast.makeText(
+                                context,
+                                "Đã chép ${parsed.accountNumber} · Mở MoMo để dán",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFA50064),
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Text("Gửi ảnh QR vào MoMo", fontWeight = FontWeight.Bold)
                 }
             }
 
